@@ -3,27 +3,28 @@ import { Link, useNavigate } from "react-router-dom";
 import { usePropostas, useUpdatePropostaStatus, useDeleteProposta } from "@/hooks/usePropostas";
 import { useAgendaEvents } from "@/hooks/useGoogleCalendar";
 import { useAtividades } from "@/hooks/useAtividades";
-import { STATUS_LABELS, type StatusProposta, type PropostaDB } from "@/types/proposta";
+import {
+  useKanbanEtapas,
+  useCreateEtapa,
+  useUpdateEtapa,
+  useDeleteEtapa,
+  useReorderEtapas,
+  type KanbanEtapa,
+} from "@/hooks/useKanbanEtapas";
+import { etapaStyle, ETAPA_CORES } from "@/lib/etapaStyles";
+import { formatWhatsAppUrl } from "@/lib/whatsapp";
+import { type PropostaDB } from "@/types/proposta";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DragDropContext, Droppable, Draggable, type DropResult } from "@hello-pangea/dnd";
 import { useToast } from "@/hooks/use-toast";
-import { Trash2, MessageCircle, Calendar, FilePlus, Eye, Search, Link2, Pencil } from "lucide-react";
-
-const COLUMNS: StatusProposta[] = ["novo_lead", "proposta_enviada", "em_negociacao", "fechado", "perdido"];
-
-const COLUMN_STYLES: Record<StatusProposta, { border: string; bg: string; badge: string; dragOver: string }> = {
-  novo_lead:         { border: "border-t-[3px] border-t-blue-500",   bg: "bg-blue-50/50",    badge: "bg-blue-100 text-blue-700",   dragOver: "bg-blue-50" },
-  proposta_enviada:  { border: "border-t-[3px] border-t-amber-500",  bg: "bg-amber-50/50",   badge: "bg-amber-100 text-amber-700",  dragOver: "bg-amber-50" },
-  em_negociacao:     { border: "border-t-[3px] border-t-purple-500", bg: "bg-purple-50/50",  badge: "bg-purple-100 text-purple-700", dragOver: "bg-purple-50" },
-  fechado:           { border: "border-t-[3px] border-t-emerald-500", bg: "bg-emerald-50/50", badge: "bg-emerald-100 text-emerald-700", dragOver: "bg-emerald-50" },
-  perdido:           { border: "border-t-[3px] border-t-red-500",    bg: "bg-red-50/50",     badge: "bg-red-100 text-red-700",     dragOver: "bg-red-50" },
-};
+import { Trash2, MessageCircle, Calendar, FilePlus, Eye, Search, Link2, Pencil, Plus, GripVertical } from "lucide-react";
 
 const DELETE_ZONE_ID = "__DELETE__";
 
@@ -31,27 +32,29 @@ function formatCurrency(value: number) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
 }
 
-function formatWhatsAppUrl(phone: string, clienteNome?: string) {
-  const digits = phone.replace(/\D/g, "");
-  const number = digits.startsWith("55") ? digits : `55${digits}`;
-  const msg = clienteNome
-    ? encodeURIComponent(`Olá ${clienteNome}! Tudo bem? Segue nossa proposta comercial. Qualquer dúvida estou à disposição! 😊`)
-    : "";
-  return `https://wa.me/${number}${msg ? `?text=${msg}` : ""}`;
-}
-
 export default function Kanban() {
   const navigate = useNavigate();
   const { data: propostas = [], isLoading } = usePropostas();
+  const { data: etapas = [], isLoading: loadingEtapas } = useKanbanEtapas();
   const { data: agendaEvents = [] } = useAgendaEvents();
   const updateStatus = useUpdatePropostaStatus();
   const deleteProposta = useDeleteProposta();
+  const createEtapa = useCreateEtapa();
+  const updateEtapa = useUpdateEtapa();
+  const deleteEtapa = useDeleteEtapa();
+  const reorderEtapas = useReorderEtapas();
   const { toast } = useToast();
-  const [isDragging, setIsDragging] = useState(false);
+  const [isDraggingCard, setIsDraggingCard] = useState(false);
   const [selectedProposta, setSelectedProposta] = useState<PropostaDB | null>(null);
   const { data: atividades = [] } = useAtividades(selectedProposta?.id);
   const [deleteTarget, setDeleteTarget] = useState<PropostaDB | null>(null);
   const [busca, setBusca] = useState("");
+
+  // Dialogs de etapa
+  const [etapaDialog, setEtapaDialog] = useState<{ mode: "create" | "edit"; etapa?: KanbanEtapa } | null>(null);
+  const [etapaNome, setEtapaNome] = useState("");
+  const [etapaCor, setEtapaCor] = useState("slate");
+  const [etapaDelete, setEtapaDelete] = useState<KanbanEtapa | null>(null);
 
   const pendingAgendaEvents = agendaEvents.filter((e) => e.status === "pendente");
 
@@ -88,12 +91,31 @@ export default function Kanban() {
     navigate(`/nova-proposta?${params.toString()}`);
   };
 
-  const handleDragStart = () => setIsDragging(true);
+  const handleDragStart = (start: { type?: string }) => {
+    if (start.type !== "COLUMN") setIsDraggingCard(true);
+  };
 
   const handleDragEnd = async (result: DropResult) => {
-    setIsDragging(false);
+    setIsDraggingCard(false);
     if (!result.destination) return;
 
+    // Reordenação de colunas (etapas)
+    if (result.type === "COLUMN") {
+      const from = result.source.index;
+      const to = result.destination.index;
+      if (from === to) return;
+      const reordered = [...etapas];
+      const [moved] = reordered.splice(from, 1);
+      reordered.splice(to, 0, moved);
+      try {
+        await reorderEtapas.mutateAsync(reordered.map((e) => e.id));
+      } catch {
+        toast({ title: "Erro ao reordenar etapas", variant: "destructive" });
+      }
+      return;
+    }
+
+    // Movimentação de cards
     const destinationId = result.destination.droppableId;
     const propostaId = result.draggableId;
 
@@ -103,9 +125,9 @@ export default function Kanban() {
       return;
     }
 
-    const newStatus = destinationId as StatusProposta;
+    if (destinationId === result.source.droppableId) return;
     try {
-      await updateStatus.mutateAsync({ id: propostaId, status: newStatus });
+      await updateStatus.mutateAsync({ id: propostaId, status: destinationId });
     } catch {
       toast({ title: "Erro ao mover proposta", variant: "destructive" });
     }
@@ -123,7 +145,57 @@ export default function Kanban() {
     }
   };
 
-  if (isLoading) {
+  const openCreateEtapa = () => {
+    setEtapaNome("");
+    setEtapaCor(ETAPA_CORES.find((c) => !etapas.some((e) => e.cor === c)) || "slate");
+    setEtapaDialog({ mode: "create" });
+  };
+
+  const openEditEtapa = (etapa: KanbanEtapa) => {
+    setEtapaNome(etapa.nome);
+    setEtapaCor(etapa.cor);
+    setEtapaDialog({ mode: "edit", etapa });
+  };
+
+  const handleSaveEtapa = async () => {
+    const nome = etapaNome.trim();
+    if (!nome) {
+      toast({ title: "Dê um nome para a etapa", variant: "destructive" });
+      return;
+    }
+    try {
+      if (etapaDialog?.mode === "edit" && etapaDialog.etapa) {
+        await updateEtapa.mutateAsync({ id: etapaDialog.etapa.id, nome, cor: etapaCor });
+        toast({ title: "Etapa atualizada!" });
+      } else {
+        await createEtapa.mutateAsync({ nome, cor: etapaCor, ordem: etapas.length });
+        toast({ title: "Etapa criada!" });
+      }
+      setEtapaDialog(null);
+    } catch {
+      toast({ title: "Erro ao salvar etapa", variant: "destructive" });
+    }
+  };
+
+  const handleConfirmDeleteEtapa = async () => {
+    if (!etapaDelete) return;
+    const fallback = etapas.find((e) => e.id !== etapaDelete.id);
+    if (!fallback) {
+      toast({ title: "Não é possível apagar a última etapa", variant: "destructive" });
+      setEtapaDelete(null);
+      return;
+    }
+    try {
+      await deleteEtapa.mutateAsync({ id: etapaDelete.id, slug: etapaDelete.slug, fallbackSlug: fallback.slug });
+      toast({ title: `Etapa apagada. Cards movidos para "${fallback.nome}".` });
+    } catch {
+      toast({ title: "Erro ao apagar etapa", variant: "destructive" });
+    } finally {
+      setEtapaDelete(null);
+    }
+  };
+
+  if (isLoading || loadingEtapas) {
     return (
       <div className="space-y-6">
         <Skeleton className="h-9 w-32" />
@@ -143,10 +215,10 @@ export default function Kanban() {
       <div className="flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
         <div>
           <h1 className="text-3xl font-extrabold tracking-tight">Kanban</h1>
-          <p className="text-muted-foreground mt-1 text-sm hidden sm:block">Arraste os cards para mover entre etapas</p>
+          <p className="text-muted-foreground mt-1 text-sm hidden sm:block">Arraste os cards para mover entre etapas — arraste o topo da coluna para reordenar</p>
         </div>
 
-        <div className="flex items-center gap-2 flex-1 sm:flex-initial sm:max-w-xs">
+        <div className="flex items-center gap-2 flex-1 sm:flex-initial sm:max-w-md">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
@@ -156,6 +228,10 @@ export default function Kanban() {
               className="pl-9 h-9"
             />
           </div>
+          <Button variant="outline" size="sm" className="gap-2 shrink-0" onClick={openCreateEtapa}>
+            <Plus className="h-4 w-4" />
+            <span className="hidden sm:inline">Etapa</span>
+          </Button>
           {pendingAgendaEvents.length > 0 && (
             <Link to="/configuracoes">
               <Button variant="outline" size="sm" className="gap-2 relative shrink-0">
@@ -177,106 +253,136 @@ export default function Kanban() {
       )}
 
       <DragDropContext onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-        <div className="flex gap-3 overflow-x-auto pb-20 snap-x snap-mandatory">
-          {COLUMNS.map((col) => {
-            const items = propostasFiltradas.filter((p) => p.status === col);
-            const style = COLUMN_STYLES[col];
-            return (
-              <div key={col} className="min-w-[220px] sm:min-w-[260px] flex-1 snap-start">
-                <div className={`rounded-xl ${style.border} ${style.bg} p-3 shadow-sm`}>
-                  <div className="flex items-center justify-between mb-3">
-                    <h3 className="font-semibold text-sm">{STATUS_LABELS[col]}</h3>
-                    <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${style.badge}`}>
-                      {items.length}
-                    </span>
-                  </div>
-
-                  <Droppable droppableId={col}>
-                    {(provided, snapshot) => (
+        <Droppable droppableId="board" type="COLUMN" direction="horizontal">
+          {(boardProvided) => (
+            <div
+              ref={boardProvided.innerRef}
+              {...boardProvided.droppableProps}
+              className="flex gap-3 overflow-x-auto pb-20 snap-x snap-mandatory items-start"
+            >
+              {etapas.map((etapa, colIndex) => {
+                const items = propostasFiltradas.filter((p) => p.status === etapa.slug);
+                const style = etapaStyle(etapa.cor);
+                return (
+                  <Draggable draggableId={etapa.id} index={colIndex} key={etapa.id}>
+                    {(colProvided, colSnapshot) => (
                       <div
-                        ref={provided.innerRef}
-                        {...provided.droppableProps}
-                        className={`min-h-[200px] space-y-2 transition-colors rounded-lg p-1 ${
-                          snapshot.isDraggingOver ? style.dragOver : ""
-                        }`}
+                        ref={colProvided.innerRef}
+                        {...colProvided.draggableProps}
+                        className={`min-w-[220px] sm:min-w-[260px] flex-1 snap-start ${colSnapshot.isDragging ? "opacity-90" : ""}`}
                       >
-                        {items.map((proposta, index) => {
-                          const vazia = isPropostaVazia(proposta);
-                          return (
-                            <Draggable key={proposta.id} draggableId={proposta.id} index={index}>
-                              {(provided, snapshot) => (
-                                <Card
-                                  ref={provided.innerRef}
-                                  {...provided.draggableProps}
-                                  {...provided.dragHandleProps}
-                                  onClick={() => setSelectedProposta(proposta)}
-                                  className={`p-3 cursor-grab active:cursor-grabbing transition-all duration-200 border-0 shadow-sm hover:shadow-md ${
-                                    snapshot.isDragging ? "shadow-xl ring-2 ring-primary/20 rotate-1" : ""
-                                  } ${vazia ? "border-l-4 border-l-amber-400" : ""}`}
-                                >
-                                  <div className="flex items-start justify-between">
-                                    <p className="font-medium text-sm truncate flex-1 pr-1">{proposta.cliente_nome}</p>
-                                    {vazia && (
-                                      <Badge variant="outline" className="text-[9px] py-0 bg-amber-50 text-amber-600 border-amber-200 shrink-0">
-                                        Sem proposta
-                                      </Badge>
-                                    )}
-                                  </div>
-                                  {proposta.cliente_empresa && (
-                                    <p className="text-xs text-muted-foreground truncate">{proposta.cliente_empresa}</p>
-                                  )}
-                                  {!vazia && (
-                                    <p className="text-sm font-bold text-foreground mt-1">
-                                      {formatCurrency(proposta.valor_total)}
-                                    </p>
-                                  )}
-                                  <div className="flex flex-wrap gap-1 mt-2">
-                                    {proposta.proposta_servicos?.map((s) => (
-                                      <Badge key={s.id} variant="outline" className="text-[10px] py-0 font-normal">
-                                        {s.servico_nome}
-                                      </Badge>
-                                    ))}
-                                  </div>
-                                  <div className="flex items-center justify-between mt-1">
-                                    <p className="text-[10px] text-muted-foreground">
-                                      {new Date(proposta.created_at).toLocaleDateString("pt-BR")}
-                                    </p>
-                                    {proposta.cliente_whatsapp && (
-                                      <a
-                                        href={formatWhatsAppUrl(proposta.cliente_whatsapp, proposta.cliente_nome)}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        aria-label={`WhatsApp de ${proposta.cliente_nome}`}
-                                        className="text-green-500 hover:text-green-600 transition-colors"
-                                        onClick={(e) => e.stopPropagation()}
-                                        onMouseDown={(e) => e.stopPropagation()}
-                                      >
-                                        <MessageCircle className="h-4 w-4" />
-                                      </a>
-                                    )}
-                                  </div>
-                                </Card>
-                              )}
-                            </Draggable>
-                          );
-                        })}
-                        {provided.placeholder}
+                        <div className={`rounded-xl border-t-[3px] ${style.border} ${style.bg} p-3 shadow-sm`}>
+                          <div className="flex items-center justify-between mb-3 group">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span {...colProvided.dragHandleProps} className="cursor-grab active:cursor-grabbing text-muted-foreground/50 hover:text-muted-foreground shrink-0">
+                                <GripVertical className="h-4 w-4" />
+                              </span>
+                              <h3 className="font-semibold text-sm truncate">{etapa.nome}</h3>
+                              <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${style.badge} shrink-0`}>
+                                {items.length}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                              <button onClick={() => openEditEtapa(etapa)} className="p-1 rounded hover:bg-black/5 text-muted-foreground" aria-label="Renomear etapa">
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              <button onClick={() => setEtapaDelete(etapa)} className="p-1 rounded hover:bg-red-50 text-muted-foreground hover:text-red-600" aria-label="Apagar etapa">
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          <Droppable droppableId={etapa.slug} type="CARD">
+                            {(provided, snapshot) => (
+                              <div
+                                ref={provided.innerRef}
+                                {...provided.droppableProps}
+                                className={`min-h-[200px] space-y-2 transition-colors rounded-lg p-1 ${
+                                  snapshot.isDraggingOver ? style.dragOver : ""
+                                }`}
+                              >
+                                {items.map((proposta, index) => {
+                                  const vazia = isPropostaVazia(proposta);
+                                  return (
+                                    <Draggable key={proposta.id} draggableId={proposta.id} index={index}>
+                                      {(provided, snapshot) => (
+                                        <Card
+                                          ref={provided.innerRef}
+                                          {...provided.draggableProps}
+                                          {...provided.dragHandleProps}
+                                          onClick={() => setSelectedProposta(proposta)}
+                                          className={`p-3 cursor-grab active:cursor-grabbing transition-all duration-200 border-0 shadow-sm hover:shadow-md ${
+                                            snapshot.isDragging ? "shadow-xl ring-2 ring-primary/20 rotate-1" : ""
+                                          } ${vazia ? "border-l-4 border-l-amber-400" : ""}`}
+                                        >
+                                          <div className="flex items-start justify-between">
+                                            <p className="font-medium text-sm truncate flex-1 pr-1">{proposta.cliente_nome}</p>
+                                            {vazia && (
+                                              <Badge variant="outline" className="text-[9px] py-0 bg-amber-50 text-amber-600 border-amber-200 shrink-0">
+                                                Sem proposta
+                                              </Badge>
+                                            )}
+                                          </div>
+                                          {proposta.cliente_empresa && (
+                                            <p className="text-xs text-muted-foreground truncate">{proposta.cliente_empresa}</p>
+                                          )}
+                                          {!vazia && (
+                                            <p className="text-sm font-bold text-foreground mt-1">
+                                              {formatCurrency(proposta.valor_total)}
+                                            </p>
+                                          )}
+                                          <div className="flex flex-wrap gap-1 mt-2">
+                                            {proposta.proposta_servicos?.map((s) => (
+                                              <Badge key={s.id} variant="outline" className="text-[10px] py-0 font-normal">
+                                                {s.servico_nome}
+                                              </Badge>
+                                            ))}
+                                          </div>
+                                          <div className="flex items-center justify-between mt-1">
+                                            <p className="text-[10px] text-muted-foreground">
+                                              {new Date(proposta.created_at).toLocaleDateString("pt-BR")}
+                                            </p>
+                                            {proposta.cliente_whatsapp && (
+                                              <a
+                                                href={formatWhatsAppUrl(proposta.cliente_whatsapp, proposta.cliente_nome, proposta.public_token)}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                aria-label={`WhatsApp de ${proposta.cliente_nome}`}
+                                                className="text-green-500 hover:text-green-600 transition-colors"
+                                                onClick={(e) => e.stopPropagation()}
+                                                onMouseDown={(e) => e.stopPropagation()}
+                                              >
+                                                <MessageCircle className="h-4 w-4" />
+                                              </a>
+                                            )}
+                                          </div>
+                                        </Card>
+                                      )}
+                                    </Draggable>
+                                  );
+                                })}
+                                {provided.placeholder}
+                              </div>
+                            )}
+                          </Droppable>
+                        </div>
                       </div>
                     )}
-                  </Droppable>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+                  </Draggable>
+                );
+              })}
+              {boardProvided.placeholder}
+            </div>
+          )}
+        </Droppable>
 
-        {/* Delete drop zone */}
+        {/* Delete drop zone (só para cards) */}
         <div
           className={`fixed bottom-0 left-0 right-0 z-50 flex justify-center transition-all duration-300 pointer-events-none ${
-            isDragging ? "translate-y-0 opacity-100" : "translate-y-full opacity-0"
+            isDraggingCard ? "translate-y-0 opacity-100" : "translate-y-full opacity-0"
           }`}
         >
-          <Droppable droppableId={DELETE_ZONE_ID}>
+          <Droppable droppableId={DELETE_ZONE_ID} type="CARD">
             {(provided, snapshot) => (
               <div
                 ref={provided.innerRef}
@@ -324,7 +430,7 @@ export default function Kanban() {
                   <p className="text-sm text-muted-foreground flex items-center gap-2 flex-wrap">
                     <strong>WhatsApp:</strong>{" "}
                     <a
-                      href={formatWhatsAppUrl(selectedProposta.cliente_whatsapp, selectedProposta.cliente_nome)}
+                      href={formatWhatsAppUrl(selectedProposta.cliente_whatsapp, selectedProposta.cliente_nome, selectedProposta.public_token)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-green-600 hover:underline flex items-center gap-1"
@@ -420,7 +526,48 @@ export default function Kanban() {
         </DialogContent>
       </Dialog>
 
-      {/* Confirmação de deleção */}
+      {/* Dialog criar/editar etapa */}
+      <Dialog open={!!etapaDialog} onOpenChange={(open) => !open && setEtapaDialog(null)}>
+        <DialogContent className="max-w-[95vw] sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{etapaDialog?.mode === "edit" ? "Renomear etapa" : "Nova etapa"}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label>Nome</Label>
+              <Input
+                value={etapaNome}
+                onChange={(e) => setEtapaNome(e.target.value)}
+                placeholder="Ex: Aguardando pagamento"
+                onKeyDown={(e) => e.key === "Enter" && handleSaveEtapa()}
+                autoFocus
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Cor</Label>
+              <div className="flex flex-wrap gap-2">
+                {ETAPA_CORES.map((cor) => (
+                  <button
+                    key={cor}
+                    type="button"
+                    onClick={() => setEtapaCor(cor)}
+                    aria-label={cor}
+                    className={`h-7 w-7 rounded-full ${etapaStyle(cor).dot} transition-transform ${
+                      etapaCor === cor ? "ring-2 ring-offset-2 ring-foreground scale-110" : "hover:scale-105"
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEtapaDialog(null)}>Cancelar</Button>
+            <Button onClick={handleSaveEtapa}>Salvar</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Confirmação de deleção de proposta */}
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -437,6 +584,27 @@ export default function Kanban() {
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               Apagar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Confirmação de deleção de etapa */}
+      <AlertDialog open={!!etapaDelete} onOpenChange={(open) => !open && setEtapaDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Apagar etapa "{etapaDelete?.nome}"?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Os cards nesta etapa serão movidos para a primeira etapa disponível. A etapa em si será removida.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDeleteEtapa}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Apagar etapa
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

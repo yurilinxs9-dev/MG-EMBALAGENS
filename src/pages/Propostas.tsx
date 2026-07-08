@@ -2,7 +2,9 @@ import { useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { usePropostas, useDuplicateProposta, useUpdateProposta, useDeleteProposta } from "@/hooks/usePropostas";
 import { useAtividades, useAddAtividade } from "@/hooks/useAtividades";
-import { STATUS_LABELS, STATUS_COLORS, type StatusProposta, type AtividadeTipo } from "@/types/proposta";
+import { labelForStatus, colorForStatus, type AtividadeTipo } from "@/types/proposta";
+import { useKanbanEtapas } from "@/hooks/useKanbanEtapas";
+import { formatWhatsAppUrl } from "@/lib/whatsapp";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -51,14 +53,6 @@ function formatCurrency(value: number) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
 }
 
-function formatWhatsAppUrl(phone: string, clienteNome?: string) {
-  const digits = phone.replace(/\D/g, "");
-  const number = digits.startsWith("55") ? digits : `55${digits}`;
-  const msg = clienteNome
-    ? encodeURIComponent(`Olá ${clienteNome}! Tudo bem? Segue nossa proposta comercial. Qualquer dúvida estou à disposição! 😊`)
-    : "";
-  return `https://wa.me/${number}${msg ? `?text=${msg}` : ""}`;
-}
 
 
 const TIPO_LABELS: Record<AtividadeTipo, string> = {
@@ -148,6 +142,7 @@ function PropostaTimeline({ propostaId }: { propostaId: string }) {
 export default function Propostas() {
   const navigate = useNavigate();
   const { data: propostas = [], isLoading } = usePropostas();
+  const { data: etapas = [] } = useKanbanEtapas();
   const duplicar = useDuplicateProposta();
   const deletar = useDeleteProposta();
   const updateProposta = useUpdateProposta();
@@ -330,8 +325,8 @@ export default function Propostas() {
                       </TableCell>
                       <TableCell className="hidden sm:table-cell">{p.cliente_empresa || "—"}</TableCell>
                       <TableCell>
-                        <Badge variant="outline" className={STATUS_COLORS[p.status as StatusProposta]}>
-                          {STATUS_LABELS[p.status as StatusProposta]}
+                        <Badge variant="outline" className={colorForStatus(p.status, etapas)}>
+                          {labelForStatus(p.status, etapas)}
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right font-medium hidden sm:table-cell">{formatCurrency(p.valor_total)}</TableCell>
@@ -341,7 +336,7 @@ export default function Propostas() {
                         <div className="hidden sm:flex gap-1 justify-end">
                           {p.cliente_whatsapp && (
                             <a
-                              href={formatWhatsAppUrl(p.cliente_whatsapp, p.cliente_nome)}
+                              href={formatWhatsAppUrl(p.cliente_whatsapp, p.cliente_nome, p.public_token)}
                               target="_blank"
                               rel="noopener noreferrer"
                               aria-label={`Abrir WhatsApp de ${p.cliente_nome}`}
@@ -389,7 +384,7 @@ export default function Propostas() {
                               {p.cliente_whatsapp && (
                                 <DropdownMenuItem asChild>
                                   <a
-                                    href={formatWhatsAppUrl(p.cliente_whatsapp, p.cliente_nome)}
+                                    href={formatWhatsAppUrl(p.cliente_whatsapp, p.cliente_nome, p.public_token)}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="flex items-center gap-2 text-green-600"
@@ -455,7 +450,7 @@ export default function Propostas() {
                   <strong>WhatsApp:</strong>
                   {detalhe.cliente_whatsapp ? (
                     <a
-                      href={formatWhatsAppUrl(detalhe.cliente_whatsapp, detalhe.cliente_nome)}
+                      href={formatWhatsAppUrl(detalhe.cliente_whatsapp, detalhe.cliente_nome, detalhe.public_token)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 text-green-600 hover:text-green-700 font-medium transition-colors"
@@ -466,7 +461,7 @@ export default function Propostas() {
                   ) : "—"}
                 </div>
                 <div><strong>Valor Total:</strong> {formatCurrency(detalhe.valor_total)}</div>
-                <div><strong>Status:</strong> {STATUS_LABELS[detalhe.status as StatusProposta]}</div>
+                <div><strong>Status:</strong> {labelForStatus(detalhe.status, etapas)}</div>
               </div>
 
               {detalhe.proposta_servicos?.length > 0 && (

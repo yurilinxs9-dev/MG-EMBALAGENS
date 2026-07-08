@@ -17,7 +17,7 @@ import {
 import { useGetPropostaByToken, useAceitarProposta } from "@/hooks/usePropostas";
 import { registrarVisualizacao, registrarAceite } from "@/hooks/useAtividades";
 import { generatePDF } from "@/lib/generatePDF";
-import { STATUS_LABELS, STATUS_COLORS } from "@/types/proposta";
+import { labelForStatus, colorForStatus } from "@/types/proposta";
 import { FileDown, CheckCircle, FileX } from "lucide-react";
 
 function formatCurrency(v: number) {
@@ -149,8 +149,8 @@ export default function PropostaPublica() {
 
         {/* ── Status banner ── */}
         <div className="flex flex-wrap items-center gap-3">
-          <Badge className={STATUS_COLORS[proposta.status]}>
-            {STATUS_LABELS[proposta.status]}
+          <Badge className={colorForStatus(proposta.status)}>
+            {labelForStatus(proposta.status)}
           </Badge>
 
           {isJaAceita && (

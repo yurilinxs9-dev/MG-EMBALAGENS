@@ -18,6 +18,7 @@ import {
   useDeleteServico,
   useToggleOculto,
 } from "@/hooks/useServicosPersonalizados";
+import { useCatalogoPrecos, useSaveCatalogoPreco } from "@/hooks/useCatalogoPrecos";
 import { SERVICOS_PADRAO, type Servico } from "@/types/proposta";
 import { useToast } from "@/hooks/use-toast";
 import { generatePDF } from "@/lib/generatePDF";
@@ -55,9 +56,11 @@ export default function NovaProposta() {
   const preenchidoRef = useRef(false);
 
   const { data: servicosPersonalizados = [], isLoading: loadingServicos } = useServicosPersonalizados();
+  const { data: catalogoPrecos = {} } = useCatalogoPrecos();
   const createServico = useCreateServico();
   const deleteServico = useDeleteServico();
   const toggleOculto = useToggleOculto();
+  const saveCatalogoPreco = useSaveCatalogoPreco();
 
   const [clienteNome, setClienteNome] = useState(leadCliente);
   const [clienteEmpresa, setClienteEmpresa] = useState(leadEmpresa);
@@ -222,11 +225,16 @@ export default function NovaProposta() {
   const [novoValorUnit, setNovoValorUnit] = useState(0);
 
   useEffect(() => {
-    const padrao: ItemComId[] = SERVICOS_PADRAO.map((s) => ({
-      ...s,
-      isCustom: false,
-      quantidade: 1,
-    }));
+    const padrao: ItemComId[] = SERVICOS_PADRAO.map((s) => {
+      const override = catalogoPrecos[s.nome];
+      return {
+        ...s,
+        valor_mensal: override ? override.valor_mensal : s.valor_mensal,
+        valor_setup: override ? override.valor_setup : s.valor_setup,
+        isCustom: false,
+        quantidade: 1,
+      };
+    });
 
     const custom: ItemComId[] = servicosPersonalizados.map((sp) => ({
       id: sp.id,
@@ -259,7 +267,7 @@ export default function NovaProposta() {
       });
       return [...mesclados, ...calculados];
     });
-  }, [servicosPersonalizados]);
+  }, [servicosPersonalizados, catalogoPrecos]);
 
   useEffect(() => {
     if (!propostaExistente || itens.length === 0 || preenchidoRef.current) return;
@@ -330,6 +338,20 @@ export default function NovaProposta() {
 
   const updateValorUnit = (index: number, value: number) => {
     setItens((prev) => prev.map((s, i) => (i === index ? { ...s, valor_mensal: value } : s)));
+  };
+
+  // Salva o valor unitário atual como preço base do catálogo (vale p/ próximas propostas)
+  const salvarPrecoBase = async (item: ItemComId) => {
+    try {
+      await saveCatalogoPreco.mutateAsync({
+        produto_nome: item.nome,
+        valor_mensal: Number(item.valor_mensal) || 0,
+        valor_setup: Number(item.valor_setup) || 0,
+      });
+      toast({ title: "Preço base salvo no catálogo!", description: item.nome });
+    } catch {
+      toast({ title: "Erro ao salvar preço base", variant: "destructive" });
+    }
   };
 
   const updateQuantidade = (index: number, value: number) => {
@@ -933,6 +955,17 @@ export default function NovaProposta() {
                                 value={item.valor_mensal}
                                 onChange={(e) => updateValorUnit(realIndex, Number(e.target.value))}
                               />
+                              {!item.isCustom && !item.isCalculado && (
+                                <button
+                                  type="button"
+                                  onClick={() => salvarPrecoBase(item)}
+                                  className="text-[11px] text-primary hover:underline flex items-center gap-1 mt-1"
+                                  title="Salvar este valor como preço base do catálogo (vale para as próximas propostas)"
+                                >
+                                  <Save className="h-3 w-3" />
+                                  Salvar como preço base
+                                </button>
+                              )}
                             </div>
                             <div className="space-y-1">
                               <Label className="text-xs">Quantidade</Label>

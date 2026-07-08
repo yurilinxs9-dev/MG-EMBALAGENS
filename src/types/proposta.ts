@@ -161,6 +161,36 @@ export const STATUS_COLORS: Record<StatusProposta, string> = {
   perdido: "bg-red-50 text-red-700 border-red-200",
 };
 
+// Como o status agora é um slug livre (etapas dinâmicas do Kanban), estes
+// helpers resolvem rótulo/cor a partir das etapas carregadas, com fallback
+// para as 5 etapas de sistema e, por fim, o próprio slug.
+interface EtapaLike { slug: string; nome: string; cor: string }
+
+const CORES_FALLBACK: Record<string, string> = {
+  blue: "bg-blue-50 text-blue-700 border-blue-200",
+  amber: "bg-amber-50 text-amber-700 border-amber-200",
+  purple: "bg-purple-50 text-purple-700 border-purple-200",
+  emerald: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  red: "bg-red-50 text-red-700 border-red-200",
+  teal: "bg-teal-50 text-teal-700 border-teal-200",
+  pink: "bg-pink-50 text-pink-700 border-pink-200",
+  orange: "bg-orange-50 text-orange-700 border-orange-200",
+  indigo: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  slate: "bg-slate-50 text-slate-700 border-slate-200",
+};
+
+export function labelForStatus(status: string, etapas?: EtapaLike[]): string {
+  const found = etapas?.find((e) => e.slug === status);
+  if (found) return found.nome;
+  return STATUS_LABELS[status as StatusProposta] ?? status;
+}
+
+export function colorForStatus(status: string, etapas?: EtapaLike[]): string {
+  const found = etapas?.find((e) => e.slug === status);
+  if (found) return CORES_FALLBACK[found.cor] ?? CORES_FALLBACK.slate;
+  return STATUS_COLORS[status as StatusProposta] ?? CORES_FALLBACK.slate;
+}
+
 export interface PropostaDB {
   id: string;
   cliente_nome: string;
@@ -169,7 +199,7 @@ export interface PropostaDB {
   cliente_email: string | null;
   cliente_endereco?: string | null;
   cliente_cpf_cnpj?: string | null;
-  status: StatusProposta;
+  status: string;
   valor_mensal: number;
   valor_setup: number;
   valor_total: number;

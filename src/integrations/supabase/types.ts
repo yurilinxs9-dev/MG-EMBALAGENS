@@ -190,6 +190,63 @@ export type Database = {
         }
         Relationships: []
       }
+      catalogo_precos: {
+        Row: {
+          produto_nome: string
+          valor_mensal: number
+          valor_setup: number
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          produto_nome: string
+          valor_mensal?: number
+          valor_setup?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          produto_nome?: string
+          valor_mensal?: number
+          valor_setup?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      kanban_etapas: {
+        Row: {
+          id: string
+          slug: string
+          nome: string
+          cor: string
+          ordem: number
+          is_sistema: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          slug: string
+          nome: string
+          cor?: string
+          ordem?: number
+          is_sistema?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          slug?: string
+          nome?: string
+          cor?: string
+          ordem?: number
+          is_sistema?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       google_integrations: {
         Row: {
           id: string

@@ -119,7 +119,7 @@ export function useCreateProposta() {
 export function useUpdatePropostaStatus() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, status }: { id: string; status: StatusProposta }) => {
+    mutationFn: async ({ id, status }: { id: string; status: string }) => {
       const { error } = await supabase.from("propostas").update({ status }).eq("id", id);
       if (error) throw error;
     },
@@ -130,7 +130,7 @@ export function useUpdatePropostaStatus() {
 export function useUpdateProposta() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...data }: { id: string; observacoes?: string; status?: StatusProposta }) => {
+    mutationFn: async ({ id, ...data }: { id: string; observacoes?: string; status?: string }) => {
       const { error } = await supabase.from("propostas").update(data).eq("id", id);
       if (error) throw error;
     },
