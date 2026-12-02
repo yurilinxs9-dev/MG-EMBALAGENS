@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -190,6 +191,11 @@ export default function Auth() {
                 </div>
               </div>
 
+              {isLogin && (
+                <Link to="/auth/esqueci-minha-senha" className="inline-block text-sm font-semibold text-red-700 hover:underline">
+                  Esqueci minha senha
+                </Link>
+              )}
               <Button
                 type="submit"
                 className="w-full h-12 rounded-xl font-bold text-sm tracking-wide red-gradient text-white shadow-lg shadow-red-500/20 hover:shadow-xl hover:shadow-red-500/30 hover:scale-[1.01] active:scale-[0.99] transition-all duration-300 border-0 group"

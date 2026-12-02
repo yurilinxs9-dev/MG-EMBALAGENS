@@ -5,6 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/hooks/useAuth";
+import { resetPasswordPath } from "@/integrations/supabase/client";
 import { AppLayout } from "@/components/AppLayout";
 
 // ── Lazy import com retry automático (resolve chunk failures após deploy) ──────
@@ -28,6 +29,7 @@ function lazyRetry<T extends { default: React.ComponentType<any> }>(
 
 // ── Code-split page imports ────────────────────────────────────────────────────
 const Auth = lazyRetry(() => import("./pages/Auth"));
+const PasswordRecovery = lazyRetry(() => import("./pages/PasswordRecovery"));
 const Dashboard = lazyRetry(() => import("./pages/Dashboard"));
 const Vendas = lazyRetry(() => import("./pages/Vendas"));
 const NovaProposta = lazyRetry(() => import("./pages/NovaProposta"));
@@ -133,6 +135,8 @@ const App = () => (
             <Suspense fallback={<PageLoader />}>
               <Routes>
                 <Route path="/auth" element={<AuthRoute />} />
+                <Route path="/auth/esqueci-minha-senha" element={<PasswordRecovery key="request" mode="request" />} />
+                <Route path={resetPasswordPath} element={<PasswordRecovery key="reset" mode="reset" />} />
                 <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
                 <Route path="/vendas" element={<ProtectedRoute><Vendas /></ProtectedRoute>} />
                 <Route path="/nova-proposta" element={<ProtectedRoute><NovaProposta /></ProtectedRoute>} />
