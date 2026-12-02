@@ -124,6 +124,13 @@ function AuthRoute() {
   return <Auth />;
 }
 
+function AccountPasswordRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <PageLoader />;
+  if (!user) return <Navigate to="/auth/esqueci-minha-senha" replace />;
+  return <PasswordRecovery key={user.id} mode="account" account={user} />;
+}
+
 const App = () => (
   <ErrorBoundary>
     <QueryClientProvider client={queryClient}>
@@ -135,6 +142,7 @@ const App = () => (
             <Suspense fallback={<PageLoader />}>
               <Routes>
                 <Route path="/auth" element={<AuthRoute />} />
+                <Route path="/conta/alterar-senha" element={<AccountPasswordRoute />} />
                 <Route path="/auth/esqueci-minha-senha" element={<PasswordRecovery key="request" mode="request" />} />
                 <Route path={resetPasswordPath} element={<PasswordRecovery key="reset" mode="reset" />} />
                 <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />

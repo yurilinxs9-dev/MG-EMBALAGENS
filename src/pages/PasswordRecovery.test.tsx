@@ -6,12 +6,17 @@ import PasswordRecovery from "./PasswordRecovery";
 const auth = vi.hoisted(() => ({
   resetPasswordForEmail: vi.fn(),
   exchangeCodeForSession: vi.fn(),
+  verifyOtp: vi.fn(),
   getSession: vi.fn(),
   updateUser: vi.fn(),
   signOut: vi.fn(),
 }));
+const accountAuth = vi.hoisted(() => ({
+  getSession: vi.fn(), updateUser: vi.fn(), reauthenticate: vi.fn(),
+}));
 vi.mock("@/integrations/supabase/client", () => ({
   getRecoveryAuth: () => auth,
+  supabase: { auth: accountAuth },
   resetPasswordPath: "/auth/redefinir-senha",
 }));
 
@@ -21,6 +26,58 @@ function openPage(mode: "request" | "reset", query = "") {
 }
 beforeEach(() => vi.resetAllMocks());
 afterEach(cleanup);
+
+const sales = { id: "vendas", email: "vendas@example.com" };
+function openAccount() {
+  render(<MemoryRouter><PasswordRecovery mode="account" account={sales} /></MemoryRouter>);
+}
+function submitNewPassword() {
+  for (const label of ["Nova senha", "Confirmar nova senha"]) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value: "Exemplo1234" } });
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Salvar nova senha" }));
+}
+it("altera a senha somente da conta conectada, sem enviar um link", async () => {
+  accountAuth.getSession.mockResolvedValue({ data: { session: { user: sales } } });
+  accountAuth.updateUser.mockResolvedValue({ error: null });
+  openAccount();
+  submitNewPassword();
+  expect(await screen.findByText("Senha alterada")).toBeInTheDocument();
+  expect(accountAuth.updateUser).toHaveBeenCalledWith({ password: "Exemplo1234" });
+  expect(auth.resetPasswordForEmail).not.toHaveBeenCalled();
+});
+it("bloqueia a troca quando a sessão mudou de conta", async () => {
+  accountAuth.getSession.mockResolvedValue({ data: { session: { user: { id: "outra" } } } });
+  openAccount();
+  submitNewPassword();
+  expect(await screen.findByRole("alert")).toHaveTextContent(/sessão/i);
+  expect(accountAuth.updateUser).not.toHaveBeenCalled();
+});
+it("usa o código de reautenticação quando o servidor o exige", async () => {
+  accountAuth.getSession.mockResolvedValue({ data: { session: { user: sales } } });
+  accountAuth.updateUser.mockResolvedValueOnce({ error: { status: 403, code: "reauthentication_needed" } }).mockResolvedValue({ error: null });
+  accountAuth.reauthenticate.mockResolvedValue({ error: null });
+  openAccount();
+  submitNewPassword();
+  fireEvent.change(await screen.findByLabelText("Código de confirmação"), { target: { value: "654321" } });
+  fireEvent.click(screen.getByRole("button", { name: "Salvar nova senha" }));
+  expect(await screen.findByText("Senha alterada")).toBeInTheDocument();
+  expect(accountAuth.updateUser).toHaveBeenLastCalledWith({ password: "Exemplo1234", nonce: "654321" });
+});
+it("só abre a troca por código de recuperação depois da verificação do Supabase", async () => {
+  auth.verifyOtp.mockResolvedValueOnce({ error: { code: "otp_expired" }, data: {} })
+    .mockResolvedValueOnce({ error: null, data: { session: { user: sales } } });
+  openPage("request");
+  fireEvent.click(screen.getByRole("button", { name: "Tenho um código por e-mail" }));
+  fireEvent.change(screen.getByLabelText("E-mail"), { target: { value: sales.email } });
+  fireEvent.change(screen.getByLabelText("Código de recuperação"), { target: { value: "123456" } });
+  fireEvent.click(screen.getByRole("button", { name: "Verificar código" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/inválido|expirado/i);
+  expect(screen.queryByLabelText("Nova senha")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Verificar código" }));
+  expect(await screen.findByLabelText("Nova senha")).toBeInTheDocument();
+  expect(auth.verifyOtp).toHaveBeenCalledWith({ email: sales.email, token: "123456", type: "recovery" });
+});
 
 it("solicita o link do MG e mostra uma resposta que preserva a privacidade do cadastro", async () => {
   auth.resetPasswordForEmail.mockResolvedValue({ error: null });

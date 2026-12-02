@@ -1,4 +1,4 @@
-import { LayoutDashboard, FilePlus, FileText, Columns3, LogOut, BarChart3, Settings } from "lucide-react";
+import { LayoutDashboard, FilePlus, FileText, Columns3, LogOut, BarChart3, Settings, KeyRound } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import { useAuth } from "@/hooks/useAuth";
 import { useAgendaEvents, useGoogleIntegration } from "@/hooks/useGoogleCalendar";
@@ -23,6 +23,7 @@ const navItems = [
   { title: "Propostas", url: "/propostas", icon: FileText },
   { title: "Kanban", url: "/kanban", icon: Columns3 },
   { title: "Configurações", url: "/configuracoes", icon: Settings },
+  { title: "Alterar senha", url: "/conta/alterar-senha", icon: KeyRound },
 ];
 
 export function AppSidebar() {
