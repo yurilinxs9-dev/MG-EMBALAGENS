@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { getRecoveryAuth, resetPasswordPath, supabase } from "@/integrations/supabase/client";
 
 type Props = { mode: "request" | "reset"; account?: never } | { mode: "account"; account: { id: string; email?: string } };
-type Step = "request" | "checking" | "sent" | "otp" | "invalid" | "reset" | "done";
+type Step = "request" | "checking" | "otp" | "invalid" | "reset" | "done";
 
 export default function PasswordRecovery({ mode, account }: Props) {
   const [step, setStep] = useState<Step>(mode === "account" ? "reset" : mode === "reset" ? "checking" : "request");
@@ -84,11 +84,12 @@ export default function PasswordRecovery({ mode, account }: Props) {
           redirectTo: window.location.origin + resetPasswordPath,
         });
         if (error && error.status === 429) {
-          setMessage("Aguarde um pouco antes de solicitar outro link.");
+          setMessage("O limite de envio foi atingido. Se já recebeu um código, use-o abaixo. Para solicitar outro, aguarde e tente mais tarde.");
           return;
         }
         if (error && error.code !== "user_not_found") throw error;
-        setStep("sent");
+        setOtp("");
+        setStep("otp");
       } else if (step === "otp") {
         if (!/^\d{6,10}$/.test(otp)) {
           setMessage("Digite o código numérico enviado por e-mail.");
@@ -145,7 +146,7 @@ export default function PasswordRecovery({ mode, account }: Props) {
   }
 
   const titles: Record<Step, string> = {
-    request: "Esqueci minha senha", checking: "Verificando o link…", sent: "Confira seu e-mail",
+    request: "Esqueci minha senha", checking: "Verificando o link…",
     otp: "Verificar código de recuperação", invalid: "Link inválido ou vencido",
     reset: mode === "account" ? "Alterar minha senha" : "Definir nova senha", done: "Senha alterada",
   };
@@ -156,14 +157,13 @@ export default function PasswordRecovery({ mode, account }: Props) {
           <img src="/logo-mg.png" alt="" className="h-10 w-10 object-contain" />MG Embalagens
         </div>
         <h1 className="text-2xl font-extrabold text-neutral-900">{titles[step]}</h1>
-        {step === "sent" && <p>Se houver uma conta com esse e-mail, confira a mensagem do Supabase. Se recebeu um link, abra-o neste mesmo navegador.</p>}
-        {step === "invalid" && <p>Solicite um novo link e abra-o no navegador em que fez o pedido.</p>}
+        {step === "invalid" && <p>Solicite um código de recuperação para definir sua nova senha.</p>}
         {step === "done" && <p>Você já pode entrar com a nova senha.</p>}
         {(step === "request" || step === "otp" || step === "reset") && (
           <form onSubmit={submit} className="space-y-4">
             {step !== "reset" ? (
               <>
-                <p className="text-sm text-neutral-600">{step === "otp" ? "Use esta opção se a mensagem de recuperação do Supabase incluir um código numérico." : "Informe o e-mail que você usa para entrar no MG Embalagens."}</p>
+                <p className="text-sm text-neutral-600">{step === "otp" ? "Se houver uma conta com esse e-mail, confira a caixa de entrada e a pasta de spam. Digite o código da mensagem mais recente." : "Informe o e-mail da sua conta para receber um código de recuperação."}</p>
                 <div className="space-y-1">
                   <Label htmlFor="recovery-email">E-mail</Label>
                   <Input id="recovery-email" type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} />
@@ -197,14 +197,17 @@ export default function PasswordRecovery({ mode, account }: Props) {
             )}
             {message && <p role="alert" className="text-sm text-red-700">{message}</p>}
             <Button type="submit" disabled={busy} className="w-full red-gradient text-white">
-              {busy ? "Aguarde…" : step === "request" ? "Enviar link" : step === "otp" ? "Verificar código" : "Salvar nova senha"}
+              {busy ? "Aguarde…" : step === "request" ? "Enviar código" : step === "otp" ? "Verificar código" : "Salvar nova senha"}
             </Button>
           </form>
         )}
-        {(step === "request" || step === "sent") && (
+        {step === "request" && (
           <button type="button" disabled={busy} className="block text-sm font-semibold text-red-700 hover:underline" onClick={() => { setMessage(""); setOtp(""); setStep("otp"); }}>Tenho um código por e-mail</button>
         )}
-        {step === "invalid" && <Link className="block font-semibold text-red-700 hover:underline" to="/auth/esqueci-minha-senha">Solicitar outro link</Link>}
+        {step === "otp" && (
+          <button type="button" disabled={busy} className="block text-sm font-semibold text-red-700 hover:underline" onClick={() => { setMessage(""); setOtp(""); setStep("request"); }}>Solicitar novo código</button>
+        )}
+        {step === "invalid" && <Link className="block font-semibold text-red-700 hover:underline" to="/auth/esqueci-minha-senha">Solicitar um código</Link>}
         <Link className="block text-sm text-neutral-600 hover:underline" to={mode === "account" ? "/" : "/auth"}>{mode === "account" ? "Voltar ao painel" : "Voltar ao login"}</Link>
       </section>
     </main>

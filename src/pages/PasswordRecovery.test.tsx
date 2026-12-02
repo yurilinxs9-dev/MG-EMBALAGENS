@@ -79,15 +79,30 @@ it("só abre a troca por código de recuperação depois da verificação do Sup
   expect(auth.verifyOtp).toHaveBeenCalledWith({ email: sales.email, token: "123456", type: "recovery" });
 });
 
-it("solicita o link do MG e mostra uma resposta que preserva a privacidade do cadastro", async () => {
-  auth.resetPasswordForEmail.mockResolvedValue({ error: null });
+it.each([null, { code: "user_not_found" }])("abre a verificação por código após o pedido sem revelar o cadastro (%j)", async error => {
+  auth.resetPasswordForEmail.mockResolvedValue({ error });
   openPage("request");
   fireEvent.change(screen.getByLabelText("E-mail"), { target: { value: "teste@example.com" } });
-  fireEvent.click(screen.getByRole("button", { name: "Enviar link" }));
+  fireEvent.click(screen.getByRole("button", { name: "Enviar código" }));
   expect(await screen.findByText(/se houver uma conta/i)).toBeInTheDocument();
+  expect(screen.getByLabelText("Código de recuperação")).toBeInTheDocument();
+  expect(screen.getByLabelText("E-mail")).toHaveValue("teste@example.com");
+  expect(screen.queryByLabelText("Nova senha")).not.toBeInTheDocument();
   expect(auth.resetPasswordForEmail).toHaveBeenCalledWith("teste@example.com", {
     redirectTo: window.location.origin + "/auth/redefinir-senha",
   });
+});
+
+it("informa o limite de envio e permite usar um código que já chegou", async () => {
+  auth.resetPasswordForEmail.mockResolvedValue({ error: { status: 429 } });
+  openPage("request");
+  fireEvent.change(screen.getByLabelText("E-mail"), { target: { value: sales.email } });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar código" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/limite de envio/i);
+  fireEvent.click(screen.getByRole("button", { name: "Tenho um código por e-mail" }));
+  expect(screen.getByLabelText("Código de recuperação")).toBeInTheDocument();
+  expect(screen.getByLabelText("E-mail")).toHaveValue(sales.email);
+  expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
 });
 
 it.each(["", "?error=access_denied", "?code=expirado"])("recusa um link inválido mesmo com sessão anterior (%s)", async query => {
